@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Activation Function Benchmark</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Seven activation functions, three network depths, 63 training runs on Fashion-MNIST: convergence speed, accuracy and per-layer gradient norms.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a lab report. A ~68ch text column, full-width figure panels numbered like a paper, one sticky series legend shared by every chart. */
+:root {
+  --bg: #eef1f4;
+  --surface: #ffffff;
+  --ink: #111820;
+  --ink-2: #56616c;
+  --rule: #e0e5ea;
+  --axis: #c0c8d0;
+  --accent: #1d5fc4;
+  --code-bg: #e5e9ee;
+  --wash: rgba(17, 24, 32, 0.05);
+
+  /* series: validated categorical order (blue, orange, aqua, yellow, magenta, green, violet) */
+  --s-relu: #257de0;
+  --s-sigmoid: #f47230;
+  --s-tanh: #00b894;
+  --s-leaky_relu: #f2a600;
+  --s-elu: #ee7fac;
+  --s-swish: #008a17;
+  --s-gelu: #6a4ce2;
+
+  /* sequential ramp for gradient magnitude, low -> high */
+  --q0: #e3eefb; --q1: #b6d5f8; --q2: #84b9f3; --q3: #338ced; --q4: #2370cd; --q5: #1757ac; --q6: #0e3d7e;
+
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0e12; --surface: #151a20; --ink: #e6ebf0; --ink-2: #97a1ac; --rule: #232a32; --axis: #3a434e;
+    --accent: #6ea8f7; --code-bg: #1b2129; --wash: rgba(230, 235, 240, 0.06);
+    --s-relu: #338ced; --s-sigmoid: #e76624; --s-tanh: #00a888; --s-leaky_relu: #d28e05; --s-elu: #e24d8b; --s-swish: #0aac23; --s-gelu: #9887ef;
+    --q0: #172131; --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd; --q4: #338ced; --q5: #84b9f3; --q6: #cce3fd;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0e12; --surface: #151a20; --ink: #e6ebf0; --ink-2: #97a1ac; --rule: #232a32; --axis: #3a434e;
+  --accent: #6ea8f7; --code-bg: #1b2129; --wash: rgba(230, 235, 240, 0.06);
+  --s-relu: #338ced; --s-sigmoid: #e76624; --s-tanh: #00a888; --s-leaky_relu: #d28e05; --s-elu: #e24d8b; --s-swish: #0aac23; --s-gelu: #9887ef;
+  --q0: #172131; --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd; --q4: #338ced; --q5: #84b9f3; --q6: #cce3fd;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 16px/1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg);
+}
+.wrap { max-width: 1120px; margin: 0 auto; }
+a { color: var(--accent); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+p { margin: 0; }
+.mono { font-family: var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- hero ---------- */
+.hero { padding-block: 64px 40px; display: grid; gap: 28px; }
+.eyebrow {
+  font: 500 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2);
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+}
+.hero h1 {
+  font-size: clamp(2.4rem, 1.2rem + 5vw, 4.6rem); line-height: 0.98; font-weight: 780; font-stretch: 116%;
+  letter-spacing: -0.02em; max-width: 14ch;
+}
+.lede { font-size: clamp(1.05rem, 1rem + 0.35vw, 1.25rem); line-height: 1.55; max-width: 62ch; color: var(--ink); }
+.lede strong { font-weight: 600; }
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  border-top: 1px solid var(--ink); margin-top: 8px;
+}
+.stat { padding: 18px 20px 4px 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.stat + .stat { padding-left: 20px; border-left: 1px solid var(--rule); }
+.stat .v { font-family: var(--display); font-weight: 720; font-stretch: 108%; font-size: clamp(2rem, 1.6rem + 1.4vw, 2.75rem); line-height: 1; letter-spacing: -0.01em; }
+.stat .l { font-size: 0.9rem; color: var(--ink-2); line-height: 1.45; max-width: 30ch; }
+@media (max-width: 520px) {
+  .stat + .stat { padding-left: 0; border-left: 0; border-top: 1px solid var(--rule); }
+}
+
+/* ---------- sticky legend ---------- */
+.legend-bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+  border-block: 1px solid var(--rule); margin-block: 8px 0;
+}
+.legend-inner { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-block: 10px; scrollbar-width: thin; }
+.legend-inner .lbl { font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; margin-right: 4px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer;
+  font: 500 13px/1 var(--body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 999px; padding: 7px 12px 7px 10px;
+}
+.chip i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); flex: none; }
+.chip[aria-pressed="false"] { background: transparent; color: var(--ink-2); }
+.chip[aria-pressed="false"] i { background: var(--axis); }
+.chip:hover { border-color: var(--axis); }
+.chip.preset { background: transparent; color: var(--ink-2); border-style: dashed; }
+.chip.preset:hover { color: var(--ink); }
+.sep { width: 1px; height: 20px; background: var(--rule); flex: none; margin-inline: 4px; }
+
+/* ---------- figures ---------- */
+main { display: grid; gap: 72px; padding-block: 56px 24px; }
+.fig { display: grid; gap: 20px; }
+.fig-head { display: grid; gap: 10px; max-width: 68ch; }
+.fig-no { font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.fig h2 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); line-height: 1.12; font-weight: 720; font-stretch: 108%; letter-spacing: -0.01em; }
+.fig-desc { color: var(--ink-2); max-width: 68ch; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 18px 20px 16px; display: grid; gap: 14px; min-width: 0; }
+@media (max-width: 520px) { .panel { padding: 14px 12px 12px; } }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ctl > span { font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; padding: 2px; gap: 2px; background: var(--bg); }
+.seg button {
+  font: 500 13px/1 var(--body); color: var(--ink-2); background: transparent; border: 0; border-radius: 4px;
+  padding: 7px 11px; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule); }
+.seg button:hover { color: var(--ink); }
+.slider { display: flex; align-items: center; gap: 12px; flex: 1 1 260px; min-width: 0; }
+.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.slider output { font: 500 13px/1 var(--mono); white-space: nowrap; min-width: 17ch; color: var(--ink); }
+select { font: 500 13px/1 var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 7px 10px; }
+
+.chart { width: 100%; min-width: 0; position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart-cap { font: 500 12px/1.3 var(--mono); color: var(--ink-2); }
+.multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px 28px; }
+.multiples > div { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.multiples h3 { font: 600 14px/1.3 var(--body); }
+.note { font-size: 0.9rem; color: var(--ink-2); line-height: 1.5; }
+.note b { color: var(--ink); font-weight: 600; }
+.callout { font-size: 1rem; line-height: 1.55; max-width: 70ch; }
+.callout b { font-weight: 600; }
+
+.ratios { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 0; border-top: 1px solid var(--rule); }
+.ratios div { padding: 10px 10px 2px 0; display: grid; gap: 4px; transition: opacity 0.15s; }
+.ratios div.off { opacity: 0.35; }
+.ratios .n { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 7px; }
+.ratios .n i { width: 12px; height: 3px; border-radius: 2px; background: var(--c); }
+.ratios .r { font: 500 15px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+
+/* svg chrome */
+.grid { stroke: var(--rule); stroke-width: 1; }
+.ax-line { stroke: var(--axis); stroke-width: 1; }
+.ax-tick { fill: var(--ink-2); font: 400 11px var(--mono); font-variant-numeric: tabular-nums; }
+.ax-title { fill: var(--ink-2); font: 500 11px var(--body); letter-spacing: 0.02em; }
+.row-lbl { fill: var(--ink); font: 500 12.5px var(--body); }
+.val-lbl { fill: var(--ink); font: 500 11.5px var(--mono); font-variant-numeric: tabular-nums; }
+.val-lbl.dim { fill: var(--ink-2); }
+.ref { stroke: var(--ink-2); stroke-width: 1; }
+.ref-lbl { fill: var(--ink-2); font: 500 11px var(--mono); }
+.ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.xhair { stroke: var(--axis); stroke-width: 1; }
+.hit { fill: transparent; pointer-events: all; touch-action: pan-y; }
+.rowhit { fill: transparent; pointer-events: all; }
+.rowhit:hover { fill: var(--wash); }
+.cell-hl { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.dimrow { opacity: 0.22; }
+.ann { fill: var(--ink); font: 600 12px var(--body); }
+.ann-sub { fill: var(--ink-2); font: 400 11px var(--mono); }
+.leader { stroke: var(--ink-2); stroke-width: 1; }
+
+/* activation shapes */
+/* 7 cards: sigmoid spans two cells below 1060px so rows always fill (2+2+2+2 or 4+4) */
+.shapes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.shape.hot { grid-column: span 2; }
+@media (min-width: 640px) { .shapes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1060px) { .shapes { grid-template-columns: repeat(7, minmax(0, 1fr)); } .shape.hot { grid-column: auto; } }
+.shape { border: 1px solid var(--rule); border-radius: 6px; padding: 12px 12px 10px; display: grid; gap: 6px; background: var(--surface); align-content: start; min-width: 0; }
+.shape header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; }
+.shape h3 { font: 600 14px/1.2 var(--body); display: flex; align-items: center; gap: 7px; }
+.shape h3 i { width: 12px; height: 3px; border-radius: 2px; background: var(--c); }
+.shape .mx { font: 500 11.5px var(--mono); color: var(--ink-2); white-space: nowrap; }
+.shape .mx b { color: var(--ink); font-weight: 500; }
+.shape .fx { font: 400 11.5px/1.35 var(--mono); color: var(--ink-2); }
+.shape svg { width: 100%; height: auto; display: block; }
+.shape.hot { border-color: var(--s-sigmoid); }
+.key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ink); }
+.key i.thin { border-top: 1.25px solid var(--ink-2); }
+
+/* heatmap legend */
+.scale { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scale svg { display: block; }
+
+/* tooltip */
+#tip {
+  position: fixed; z-index: 20; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 6px; padding: 9px 11px; min-width: 170px; max-width: 280px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); font-size: 13px; line-height: 1.35;
+}
+#tip .h { font-weight: 600; margin-bottom: 6px; }
+#tip .tr { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; padding-block: 1px; }
+#tip .tr i { width: 12px; height: 3px; border-radius: 2px; }
+#tip .tr b { font: 500 12px var(--mono); font-variant-numeric: tabular-nums; }
+#tip .sub { color: var(--ink-2); font-size: 12px; margin-top: 4px; }
+
+/* tables */
+details { border-top: 1px solid var(--rule); padding-top: 14px; }
+summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+.tbl-wrap { overflow-x: auto; margin-top: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 7px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+thead th { font: 500 11px/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+td .sw { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+tr.grp td { border-top: 1px solid var(--axis); }
+
+/* method */
+.method { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px 48px; }
+.method ul { margin: 0; padding-left: 1.1em; display: grid; gap: 10px; }
+.method li { padding-left: 2px; }
+.method h3 { font: 600 15px/1.3 var(--body); margin-bottom: 12px; }
+pre {
+  margin: 0; background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto;
+  font: 400 13px/1.6 var(--mono); color: var(--ink);
+}
+pre .c { color: var(--ink-2); }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.stack { display: flex; flex-wrap: wrap; gap: 8px; }
+.stack span { font: 500 12.5px/1 var(--mono); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 9px; color: var(--ink); background: var(--surface); }
+.layout td, .layout th { text-align: left; white-space: normal; }
+.layout td:first-child { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+
+footer { border-top: 1px solid var(--rule); padding-block: 22px 40px; color: var(--ink-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+.err { color: var(--ink-2); font-size: 14px; padding: 24px 0; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <p class="eyebrow"><span>PyTorch</span><span>Fashion-MNIST</span><span>63 training runs</span></p>
+    <h1>Activation Function Benchmark</h1>
+    <p class="lede">Identical multilayer perceptrons that differ only in their hidden-layer activation: 7 activations, 3 depths, 3 seeds each.
+      <strong>ReLU-family networks reached 85% validation accuracy in 92% fewer epochs than sigmoid.</strong>
+      At 10 layers the sigmoid network never learned at all, and per-layer gradient norms show why.</p>
+    <div class="stats">
+      <div class="stat"><span class="v">92.1%</span><span class="l">fewer epochs to 85% for ReLU, Leaky ReLU and ELU vs sigmoid, 3 hidden layers (31.0 → 2.4)</span></div>
+      <div class="stat"><span class="v">95.6%</span><span class="l">fewer epochs at 5 hidden layers (53.0 → 2.3). The gap grows with depth.</span></div>
+      <div class="stat"><span class="v">10.0%</span><span class="l">sigmoid test accuracy at 10 hidden layers: chance on 10 classes. Every other activation: 87.4–87.9%.</span></div>
+      <div class="stat"><span class="v">3.4×10⁻⁵</span><span class="l">input-layer gradient as a fraction of the output layer's, 10-layer sigmoid at initialization. ReLU: 1.1.</span></div>
+    </div>
+  </header>
+
+  <div class="legend-bar" aria-label="Activations shown in the charts">
+    <div class="legend-inner" id="legend">
+      <span class="lbl">Show</span>
+    </div>
+  </div>
+
+  <main>
+    <section class="fig" id="gradients">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 1</p>
+        <h2>How much gradient reaches each layer</h2>
+        <p class="fig-desc">L2 norm of each layer's weight gradient on the first mini-batch of an epoch, geometric mean of 3 seeds. Epoch 1 is the network at initialization. Drag the slider to watch it train.</p>
+      </div>
+      <div class="panel">
+        <div class="controls">
+          <div class="ctl"><span>Depth</span>
+            <div class="seg" id="g-depth" role="group" aria-label="Network depth">
+              <button type="button" id="gd-3" data-v="3" aria-pressed="false">3 layers</button>
+              <button type="button" id="gd-5" data-v="5" aria-pressed="false">5 layers</button>
+              <button type="button" id="gd-10" data-v="10" aria-pressed="true">10 layers</button>
+            </div>
+          </div>
+          <label class="slider" for="g-epoch"><span class="ctl"><span>Epoch</span></span>
+            <input type="range" id="g-epoch" min="1" max="75" step="1" value="1">
+            <output id="g-epoch-out" for="g-epoch">1 · initialization</output>
+          </label>
+        </div>
+        <p class="chart-cap">‖∇W‖ per layer, log scale</p>
+        <div class="chart" id="c-grad" style="height:340px"></div>
+        <p class="callout" id="g-callout">&nbsp;</p>
+        <div>
+          <p class="chart-cap" style="margin-bottom:6px">Input-layer ÷ output-layer gradient norm</p>
+          <div class="ratios" id="g-ratios"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fig" id="curves">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 2</p>
+        <h2>Learning curves at each depth</h2>
+        <p class="fig-desc">Mean of 3 seeds per epoch. With the same seed, every activation starts from the same weights and sees the same mini-batches, so the curves differ only because of the activation.</p>
+      </div>
+      <div class="panel">
+        <div class="controls">
+          <div class="ctl"><span>Metric</span>
+            <div class="seg" id="c-metric" role="group" aria-label="Metric">
+              <button type="button" id="cm-val" data-v="val" aria-pressed="true">Validation accuracy</button>
+              <button type="button" id="cm-loss" data-v="loss" aria-pressed="false">Training loss</button>
+            </div>
+          </div>
+          <div class="ctl"><span>Epoch axis</span>
+            <div class="seg" id="c-xscale" role="group" aria-label="Epoch axis scale">
+              <button type="button" id="cx-lin" data-v="lin" aria-pressed="false">Linear</button>
+              <button type="button" id="cx-log" data-v="log" aria-pressed="true">Log</button>
+            </div>
+          </div>
+        </div>
+        <div class="multiples">
+          <div><h3>3 hidden layers</h3><p class="chart-cap" id="cc-cap-3">&nbsp;</p><div class="chart" id="c-curve-3" style="height:260px"></div></div>
+          <div><h3>5 hidden layers</h3><p class="chart-cap" id="cc-cap-5">&nbsp;</p><div class="chart" id="c-curve-5" style="height:260px"></div></div>
+          <div><h3>10 hidden layers</h3><p class="chart-cap" id="cc-cap-10">&nbsp;</p><div class="chart" id="c-curve-10" style="height:260px"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fig" id="convergence">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 3</p>
+        <h2>Epochs to reach 85% validation accuracy</h2>
+        <p class="fig-desc">First epoch at which validation accuracy reached 85%, mean of 3 seeds. Speed-up = (E<sub>sigmoid</sub> − E<sub>act</sub>) / E<sub>sigmoid</sub>. Hover a row for per-seed values and the finer measure in SGD steps.</p>
+      </div>
+      <div class="panel">
+        <div class="multiples">
+          <div><h3>3 hidden layers</h3><div class="chart" id="c-ett-3" style="height:258px"></div><p class="note" id="ett-note-3"></p></div>
+          <div><h3>5 hidden layers</h3><div class="chart" id="c-ett-5" style="height:258px"></div><p class="note" id="ett-note-5"></p></div>
+          <div><h3>10 hidden layers</h3><div class="chart" id="c-ett-10" style="height:258px"></div><p class="note" id="ett-note-10"></p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fig" id="accuracy">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 4</p>
+        <h2>Final test accuracy</h2>
+        <p class="fig-desc">Accuracy on the official 10,000-image test set after 75 epochs. Small dots are individual seeds and the large dot is their mean. Apart from sigmoid, the activations finish within 1.5 points of each other at every depth, so which one you pick matters far less than avoiding sigmoid.</p>
+      </div>
+      <div class="panel">
+        <div class="multiples">
+          <div><h3>3 hidden layers</h3><div class="chart" id="c-acc-3" style="height:258px"></div></div>
+          <div><h3>5 hidden layers</h3><div class="chart" id="c-acc-5" style="height:258px"></div></div>
+          <div><h3>10 hidden layers</h3><div class="chart" id="c-acc-10" style="height:258px"></div></div>
+        </div>
+        <details>
+          <summary>Full results table</summary>
+          <div class="tbl-wrap"><table id="results-table"><thead><tr>
+            <th>Depth</th><th>Activation</th><th>Test acc</th><th>Final val acc</th><th>Epochs to 85%</th><th>Steps to 85%</th><th>Speed-up vs sigmoid</th>
+          </tr></thead><tbody></tbody></table></div>
+        </details>
+      </div>
+    </section>
+
+    <section class="fig" id="shapes">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 5</p>
+        <h2>Why sigmoid is the outlier</h2>
+        <p class="fig-desc">Backpropagation multiplies the gradient by the activation's derivative f′ at every hidden layer. Sigmoid's derivative never exceeds 0.25, so the derivative alone can shrink the signal by up to 0.25<sup>10</sup> ≈ 1×10⁻⁶ across ten layers. Its outputs are also never negative. Tanh is zero-centred with a peak slope of 1, and here it trained as fast as the ReLU family.</p>
+      </div>
+      <div class="panel">
+        <div class="key"><span><i></i>f(x), the activation</span><span><i class="thin"></i>f′(x), its derivative</span><span class="mono" style="font-size:12px">x ∈ [−4, 4]</span></div>
+        <div class="shapes" id="shape-grid"></div>
+      </div>
+    </section>
+
+    <section class="fig" id="heatmap">
+      <div class="fig-head">
+        <p class="fig-no">Fig. 6</p>
+        <h2>Gradient norm over 75 epochs, 10 hidden layers</h2>
+        <p class="fig-desc">Each cell is one layer at one epoch. In the sigmoid network the lower layers stay starved of gradient for the whole run, so the network stays at 10% accuracy. Compare it with any other activation.</p>
+      </div>
+      <div class="panel">
+        <div class="controls">
+          <div class="ctl"><label for="h-cmp"><span class="ctl"><span>Compare sigmoid with</span></span></label>
+            <select id="h-cmp"></select>
+          </div>
+          <div class="scale"><span class="chart-cap">‖∇W‖</span><span id="h-scale"></span></div>
+        </div>
+        <div class="multiples">
+          <div><h3>Sigmoid</h3><div class="chart" id="c-heat-a" style="height:236px"></div></div>
+          <div><h3 id="h-cmp-title">ReLU</h3><div class="chart" id="c-heat-b" style="height:236px"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fig" id="method">
+      <div class="fig-head">
+        <p class="fig-no">Method</p>
+        <h2>How the comparison is kept fair</h2>
+      </div>
+      <div class="method">
+        <div>
+          <h3>Experimental design</h3>
+          <ul>
+            <li><b>Only the activation changes.</b> Activation modules have no parameters and draw no random numbers, so for a given seed every network starts from bit-identical weights and sees the same mini-batch order.</li>
+            <li><b>Model:</b> MLP, width 128, with 3, 5 or 10 hidden layers (<span id="params-line">134,794 to 250,378 parameters</span>). Linear output logits, with softmax inside <code>CrossEntropyLoss</code>.</li>
+            <li><b>Optimizer:</b> plain SGD, learning rate 0.01, batch size 64, 75 epochs for every run. No momentum, scheduler or normalization, since each of those would hide differences between activations.</li>
+            <li><b>Init:</b> Kaiming-normal weights and zero biases for every activation. With PyTorch's default init even 10-layer ReLU nets stayed at chance for 10+ epochs, so the benchmark would mostly measure the init.</li>
+            <li><b>Data:</b> fixed 55k / 5k train / validation split of the official training set; the official 10k test set.</li>
+            <li><b>Convergence:</b> first epoch with validation accuracy ≥ 85%. Validation accuracy is also checked every 100 SGD steps for a finer "steps to 85%".</li>
+            <li><b>Gradients:</b> L2 norm of every <code>Linear</code> layer's weight gradient on the first batch of each epoch, logged to TensorBoard.</li>
+          </ul>
+        </div>
+        <div style="display:grid;gap:28px;align-content:start;min-width:0">
+          <div>
+            <h3>Reproduce</h3>
+<pre><code>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements.txt
+
+python run_benchmark.py --workers 6   <span class="c"># full sweep, ~20 min on an 8-core CPU</span>
+python analyze.py                     <span class="c"># tables, figures, results/REPORT.md</span>
+tensorboard --logdir runs             <span class="c"># curves + per-layer gradient norms</span></code></pre>
+          </div>
+          <div>
+            <h3>Stack</h3>
+            <div class="stack"><span>PyTorch</span><span>torchvision</span><span>TensorBoard</span><span>Weights &amp; Biases</span><span>pandas</span><span>NumPy</span><span>matplotlib</span></div>
+          </div>
+          <div class="tbl-wrap" style="margin-top:0">
+            <h3>Code layout</h3>
+            <table class="layout"><tbody>
+              <tr><td>afb/models.py</td><td>the 7 activations, <code>build_net()</code>, per-layer gradient norms</td></tr>
+              <tr><td>afb/data.py</td><td>Fashion-MNIST as in-memory tensors, fixed split</td></tr>
+              <tr><td>afb/train.py</td><td>SGD loop with convergence and gradient tracking</td></tr>
+              <tr><td>afb/loggers.py</td><td>TensorBoard and W&amp;B loggers</td></tr>
+              <tr><td>run_benchmark.py</td><td>resumable, parallel sweep over depth × activation × seed</td></tr>
+              <tr><td>analyze.py</td><td>seed-averaged tables, speed-ups, figures, report</td></tr>
+            </tbody></table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Every chart is drawn from the 63 per-run result files (<code>results/runs/*.json</code>). Values are means over seeds 0, 1 and 2.</span>
+    <span>Runs completed November 2026 on CPU.</span>
+  </footer>
+</div>
+<div id="tip" hidden></div>
+
+<script>
+(() => {
+  const ACTS = ["sigmoid", "tanh", "relu", "leaky_relu", "elu", "swish", "gelu"];
+  const NAME = { sigmoid: "Sigmoid", tanh: "Tanh", relu: "ReLU", leaky_relu: "Leaky ReLU", elu: "ELU", swish: "Swish", gelu: "GELU" };
+  const FAMILY = ["relu", "leaky_relu", "elu"];
+  const DEPTHS = [3, 5, 10];
+  const NS = "http://www.w3.org/2000/svg";
+  const col = (a) => `var(--s-${a})`;
+  const $ = (s) => document.querySelector(s);
+  const state = { on: new Set(ACTS), gDepth: 10, epoch: 1, metric: "val", logx: true, cmp: "relu" };
+  let D = null;
+
+  /* ---------- helpers ---------- */
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, s, cls, anchor = "start", dy) {
+    const t = el("text", { x, y, class: cls, "text-anchor": anchor }, parent);
+    if (dy) t.setAttribute("dy", dy);
+    t.textContent = s;
+    return t;
+  }
+  function scale(type, [d0, d1], [r0, r1]) {
+    if (type === "log") {
+      const l0 = Math.log10(d0), l1 = Math.log10(d1);
+      return (v) => r0 + ((Math.log10(v) - l0) / (l1 - l0)) * (r1 - r0);
+    }
+    return (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
+  }
+  const SUP = { "-": "⁻", 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+  const sup = (n) => String(n).split("").map((c) => SUP[c]).join("");
+  function sci(v, p = 2) {
+    if (!isFinite(v) || v === 0) return "0";
+    let e = Math.floor(Math.log10(Math.abs(v)));
+    if (e >= -2 && e < 3) return String(+v.toPrecision(p));
+    let m = (v / 10 ** e).toFixed(p - 1);
+    if (+m >= 10) { e += 1; m = (v / 10 ** e).toFixed(p - 1); }
+    return `${m}×10${sup(e)}`;
+  }
+  const pow10 = (t) => (t === 1 ? "1" : t === 10 ? "10" : t === 100 ? "100" : `10${sup(Math.round(Math.log10(t)))}`);
+  const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
+  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  const sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
+  const fmtInt = (v) => Math.round(v).toLocaleString("en-US");
+
+  const tip = $("#tip");
+  function showTip(html, ev) {
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect(), pad = 14;
+    let x = ev.clientX + pad, y = ev.clientY + pad;
+    if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - pad;
+    if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - pad;
+    tip.style.left = Math.max(8, x) + "px";
+    tip.style.top = Math.max(8, y) + "px";
+  }
+  const hideTip = () => { tip.hidden = true; };
+  const tr = (a, val) => `<div class="tr"><i style="background:${col(a)}"></i><span>${NAME[a]}</span><b>${val}</b></div>`;
+
+  function barPath(x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w, h / 2));
+    return `M${x},${y}h${w - r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${-(w - r)}z`;
+  }
+
+  /* ---------- generic line chart ---------- */
+  function lineChart(host, o) {
+    const W = Math.max(260, host.clientWidth), H = host.clientHeight || o.height;
+    const m = { l: o.ml || 48, r: 14, t: 10, b: o.xLabel ? 42 : 26 };
+    host.innerHTML = "";
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria }, host);
+    const X = scale(o.x.type, o.x.domain, [m.l, W - m.r]);
+    const Y = scale(o.y.type, o.y.domain, [H - m.b, m.t]);
+    for (const t of o.y.ticks) {
+      const y = Y(t);
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, class: "grid" }, svg);
+      txt(svg, m.l - 8, y, o.y.fmt(t), "ax-tick", "end", "0.32em");
+    }
+    el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "ax-line" }, svg);
+    for (const t of o.x.ticks) {
+      const x = X(t);
+      el("line", { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 4, class: "ax-line" }, svg);
+      txt(svg, x, H - m.b + 17, o.x.fmt(t), "ax-tick", "middle");
+    }
+    if (o.xLabel) txt(svg, (m.l + W - m.r) / 2, H - 6, o.xLabel, "ax-title", "middle");
+    for (const r of o.refs || []) {
+      const y = Y(r.y);
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, class: "ref" }, svg);
+      txt(svg, W - m.r - 2, y + 14, r.label, "ref-lbl", "end");
+    }
+    const g = el("g", {}, svg);
+    for (const s of o.series) {
+      const d = s.pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+      el("path", { d, class: "ln", style: `stroke:${col(s.key)}` }, g);
+      if (o.dots) for (const p of s.pts) el("circle", { cx: X(p[0]), cy: Y(p[1]), r: 4, class: "dot", style: `fill:${col(s.key)}` }, g);
+    }
+    const ann = el("g", {}, svg);
+    const hl = el("g", {}, svg);
+    const hit = el("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H - m.b, class: "hit" }, svg);
+    const move = (ev) => {
+      const px = ev.clientX - svg.getBoundingClientRect().left;
+      let bi = 0, bd = Infinity;
+      o.hoverXs.forEach((x, i) => { const d = Math.abs(X(x) - px); if (d < bd) { bd = d; bi = i; } });
+      hl.innerHTML = "";
+      const x = X(o.hoverXs[bi]);
+      el("line", { x1: x, x2: x, y1: m.t, y2: H - m.b, class: "xhair" }, hl);
+      for (const s of o.series) {
+        const p = s.pts[bi];
+        if (p) el("circle", { cx: X(p[0]), cy: Y(p[1]), r: 4.5, class: "dot", style: `fill:${col(s.key)}` }, hl);
+      }
+      showTip(o.tip(bi), ev);
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { hl.innerHTML = ""; hideTip(); });
+    return { svg, X, Y, m, W, H, ann };
+  }
+
+  /* ---------- legend ---------- */
+  function buildLegend() {
+    const bar = $("#legend");
+    for (const a of ACTS) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.id = `chip-${a}`; b.dataset.a = a;
+      b.setAttribute("aria-pressed", "true");
+      b.style.setProperty("--c", col(a));
+      b.innerHTML = `<i></i>${NAME[a]}`;
+      b.addEventListener("click", () => {
+        state.on.has(a) ? state.on.delete(a) : state.on.add(a);
+        syncLegend(); renderAll();
+      });
+      bar.appendChild(b);
+    }
+    const sep = document.createElement("span"); sep.className = "sep"; bar.appendChild(sep);
+    const presets = [["All", ACTS], ["Sigmoid vs ReLU", ["sigmoid", "relu"]], ["Sigmoid vs ReLU family", ["sigmoid", ...FAMILY]]];
+    presets.forEach(([label, set], i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip preset"; b.id = `preset-${i}`; b.textContent = label;
+      b.addEventListener("click", () => { state.on = new Set(set); syncLegend(); renderAll(); });
+      bar.appendChild(b);
+    });
+  }
+  function syncLegend() {
+    for (const a of ACTS) $(`#chip-${a}`).setAttribute("aria-pressed", String(state.on.has(a)));
+  }
+  function seg(id, key, parse, after) {
+    const box = $(id);
+    box.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button"); if (!b) return;
+      state[key] = parse(b.dataset.v);
+      for (const x of box.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+      after();
+    });
+  }
+  const visible = () => ACTS.filter((a) => state.on.has(a));
+
+  /* ---------- Fig 1: gradient profile ---------- */
+  function renderGrad() {
+    const host = $("#c-grad"), dep = state.gDepth, e = state.epoch - 1, L = dep + 1;
+    const idx = [...Array(L).keys()];
+    const series = visible().map((a) => ({ key: a, pts: D.runs[dep][a].grad[e].map((v, i) => [i, v]) }));
+    const layerName = (i) => (i === L - 1 ? "Output layer" : i === 0 ? "Layer 1 (input)" : `Layer ${i + 1}`);
+    const c = lineChart(host, {
+      aria: `Per-layer gradient norm, ${dep} hidden layers, epoch ${state.epoch}`,
+      x: { type: "lin", domain: [-0.35, L - 0.65], ticks: idx, fmt: (i) => (i === L - 1 ? "out" : String(i + 1)) },
+      y: { type: "log", domain: [1e-5, 100], ticks: [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10, 100], fmt: pow10 },
+      series, dots: true, hoverXs: idx, xLabel: "Layer, input → output",
+      tip: (i) => {
+        const rows = series.map((s) => [s.key, s.pts[i][1]]).sort((a, b) => b[1] - a[1]);
+        return `<div class="h">${layerName(i)} · epoch ${state.epoch}</div>` + rows.map(([a, v]) => tr(a, sci(v))).join("");
+      },
+    });
+    // ratios + callout
+    const box = $("#g-ratios"); box.innerHTML = "";
+    const ratio = (a) => { const g = D.runs[dep][a].grad[e]; return g[0] / g[L - 1]; };
+    for (const a of ACTS) {
+      const d = document.createElement("div");
+      if (!state.on.has(a)) d.className = "off";
+      d.innerHTML = `<span class="n"><i style="--c:${col(a)}"></i>${NAME[a]}</span><span class="r">${sci(ratio(a))}</span>`;
+      box.appendChild(d);
+    }
+    const rs = ratio("sigmoid"), rr = ratio("relu");
+    const perLayer = Math.pow(rs, -1 / dep);
+    const when = state.epoch === 1 ? "At initialization" : `At epoch ${state.epoch}`;
+    $("#g-callout").innerHTML = rs < 0.5
+      ? `${when}, the ${dep}-layer sigmoid network's input layer gets <b>${sci(rs)}</b> of the gradient its output layer gets, about <b>${perLayer.toFixed(1)}× less per layer</b>. For ReLU the ratio is ${sci(rr)}.`
+      : `${when}, the ${dep}-layer sigmoid network's input layer gets ${sci(rs)} of the output layer's gradient. For ReLU the ratio is ${sci(rr)}.`;
+  }
+
+  /* ---------- Fig 2: learning curves ---------- */
+  function renderCurves() {
+    const isVal = state.metric === "val";
+    const epochs = [...Array(75)].map((_, i) => i + 1);
+    for (const dep of DEPTHS) {
+      $(`#cc-cap-${dep}`).textContent = isVal ? "Validation accuracy (5k held-out images)" : "Training loss (cross-entropy), log scale";
+      const series = visible().map((a) => ({ key: a, pts: D.runs[dep][a][isVal ? "val" : "loss"].map((v, i) => [i + 1, v]) }));
+      lineChart($(`#c-curve-${dep}`), {
+        aria: `${isVal ? "Validation accuracy" : "Training loss"} per epoch, ${dep} hidden layers`,
+        x: state.logx
+          ? { type: "log", domain: [1, 75], ticks: [1, 2, 5, 10, 20, 50], fmt: String }
+          : { type: "lin", domain: [1, 75], ticks: [1, 25, 50, 75], fmt: String },
+        y: isVal
+          ? { type: "lin", domain: [0, 0.95], ticks: [0, 0.2, 0.4, 0.6, 0.8], fmt: (t) => Math.round(t * 100) + "%" }
+          : { type: "log", domain: [0.01, 3], ticks: [0.01, 0.1, 1], fmt: String },
+        ml: 42,
+        refs: isVal ? [{ y: 0.85, label: "85% target" }] : [],
+        series, hoverXs: epochs, xLabel: "Epoch",
+        tip: (i) => {
+          const rows = series.map((s) => [s.key, s.pts[i][1]]).sort((a, b) => (isVal ? b[1] - a[1] : a[1] - b[1]));
+          return `<div class="h">${dep} layers · epoch ${i + 1}</div>` + rows.map(([a, v]) => tr(a, isVal ? pct(v) : v.toFixed(3))).join("");
+        },
+      });
+    }
+  }
+
+  /* ---------- Fig 3: epochs to target ---------- */
+  function ettStats(dep, a) {
+    const r = D.runs[dep][a], got = r.ett.filter((v) => v != null), st = r.stt.filter((v) => v != null);
+    return { n: got.length, total: r.ett.length, mean: got.length ? mean(got) : null, sd: got.length > 1 ? sd(got) : 0, steps: st.length ? mean(st) : null, seeds: r.ett };
+  }
+  function familyMean(dep) { return mean(FAMILY.map((a) => ettStats(dep, a).mean)); }
+
+  function rowsFrame(host, xdom, xticks, xfmt, ml) {
+    const W = Math.max(260, host.clientWidth), rowH = 30;
+    const m = { l: ml, r: 18, t: 4, b: 30 };
+    const H = m.t + ACTS.length * rowH + m.b;
+    host.style.height = H + "px";
+    host.innerHTML = "";
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img" }, host);
+    const X = scale("lin", xdom, [m.l, W - m.r]);
+    for (const t of xticks) {
+      el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, class: "grid" }, svg);
+      txt(svg, X(t), H - m.b + 17, xfmt(t), "ax-tick", "middle");
+    }
+    el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "ax-line" }, svg);
+    return { svg, X, m, W, H, rowH, yc: (i) => m.t + i * rowH + rowH / 2 };
+  }
+
+  function renderEtt() {
+    for (const dep of DEPTHS) {
+      const host = $(`#c-ett-${dep}`);
+      const f = rowsFrame(host, [0, 75], [0, 25, 50, 75], String, 86);
+      f.svg.setAttribute("aria-label", `Epochs to 85% validation accuracy, ${dep} hidden layers`);
+      el("line", { x1: f.m.l, x2: f.m.l, y1: f.m.t, y2: f.H - f.m.b, class: "ax-line" }, f.svg);
+      const sig = ettStats(dep, "sigmoid");
+      ACTS.forEach((a, i) => {
+        const s = ettStats(dep, a), y = f.yc(i);
+        const g = el("g", state.on.has(a) ? {} : { class: "dimrow" }, f.svg);
+        txt(g, f.m.l - 10, y, NAME[a], "row-lbl", "end", "0.35em");
+        if (s.n === 0) {
+          el("rect", { x: f.m.l, y: y - 6, width: f.X(75) - f.m.l, height: 12, rx: 0, style: `fill:${col(a)};opacity:0.14` }, g);
+          txt(g, f.m.l + 8, y, "not reached in 75 epochs", "val-lbl dim", "start", "0.35em");
+        } else {
+          const w = Math.max(2, f.X(s.mean) - f.m.l);
+          el("path", { d: barPath(f.m.l, y - 6, w, 12, 4), style: `fill:${col(a)}` }, g);
+          txt(g, f.m.l + w + 6, y, s.mean.toFixed(1), "val-lbl", "start", "0.35em");
+        }
+        const hit = el("rect", { x: 0, y: y - f.rowH / 2, width: f.W, height: f.rowH, class: "rowhit" }, f.svg);
+        const show = (ev) => {
+          const seeds = s.seeds.map((v) => (v == null ? "—" : v)).join(", ");
+          let speed = "";
+          if (a !== "sigmoid" && s.mean != null) {
+            speed = sig.n === sig.total ? `<div class="sub">${((sig.mean - s.mean) / sig.mean * 100).toFixed(1)}% fewer epochs than sigmoid</div>` : `<div class="sub">Sigmoid never reached 85% at this depth</div>`;
+          }
+          showTip(`<div class="h">${NAME[a]} · ${dep} layers</div>` +
+            (s.n ? `<div>${s.mean.toFixed(1)} ± ${s.sd.toFixed(1)} epochs</div><div class="sub">Per seed: ${seeds}</div><div class="sub">${fmtInt(s.steps)} SGD steps (checked every 100)</div>`
+                 : `<div>Not reached in 75 epochs (0/${s.total} seeds)</div>`) + speed, ev);
+        };
+        hit.addEventListener("pointermove", show);
+        hit.addEventListener("pointerdown", show);
+        hit.addEventListener("pointerleave", hideTip);
+      });
+      const fam = familyMean(dep);
+      $(`#ett-note-${dep}`).innerHTML = sig.n === sig.total
+        ? `Sigmoid ${sig.mean.toFixed(1)} → ReLU family ${fam.toFixed(1)} epochs: <b>${((sig.mean - fam) / sig.mean * 100).toFixed(1)}% fewer</b> (${(sig.mean / fam).toFixed(1)}×).`
+        : `Sigmoid <b>never reached 85%</b>; the ReLU family took ${fam.toFixed(1)} epochs.`;
+    }
+  }
+
+  /* ---------- Fig 4: test accuracy ---------- */
+  function renderAcc() {
+    const lo = 0.835, hi = 0.89;
+    for (const dep of DEPTHS) {
+      const host = $(`#c-acc-${dep}`);
+      const f = rowsFrame(host, [lo, hi], [0.84, 0.86, 0.88], (t) => Math.round(t * 100) + "%", 86);
+      f.svg.setAttribute("aria-label", `Test accuracy, ${dep} hidden layers`);
+      ACTS.forEach((a, i) => {
+        const r = D.runs[dep][a], y = f.yc(i), mu = mean(r.test), s = sd(r.test);
+        const g = el("g", state.on.has(a) ? {} : { class: "dimrow" }, f.svg);
+        txt(g, f.m.l - 10, y, NAME[a], "row-lbl", "end", "0.35em");
+        el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: y, y2: y, class: "grid" }, g);
+        if (mu < lo) {
+          const x = f.m.l + 2;
+          el("path", { d: `M${x},${y} l8,-5 v10 z`, style: `fill:${col(a)}` }, g);
+          txt(g, x + 14, y, `${pct(mu)} · chance level, off scale`, "val-lbl dim", "start", "0.35em");
+        } else {
+          for (const v of r.test) el("circle", { cx: f.X(v), cy: y, r: 3.5, style: `fill:${col(a)};opacity:0.45` }, g);
+          el("circle", { cx: f.X(mu), cy: y, r: 5.5, class: "dot", style: `fill:${col(a)}` }, g);
+        }
+        const hit = el("rect", { x: 0, y: y - f.rowH / 2, width: f.W, height: f.rowH, class: "rowhit" }, f.svg);
+        const show = (ev) => showTip(`<div class="h">${NAME[a]} · ${dep} layers</div><div>${pct(mu, 2)} ± ${pct(s, 2)}</div><div class="sub">Seeds: ${r.test.map((v) => pct(v)).join(", ")}</div>`, ev);
+        hit.addEventListener("pointermove", show);
+        hit.addEventListener("pointerdown", show);
+        hit.addEventListener("pointerleave", hideTip);
+      });
+    }
+  }
+
+  /* ---------- results table ---------- */
+  function buildTable() {
+    const tb = $("#results-table tbody"); tb.innerHTML = "";
+    for (const dep of DEPTHS) {
+      const sig = ettStats(dep, "sigmoid");
+      ACTS.forEach((a, i) => {
+        const r = D.runs[dep][a], s = ettStats(dep, a);
+        const finalVal = mean(r.val.slice(-1));
+        let speed = "—";
+        if (a !== "sigmoid" && s.mean != null) speed = sig.n === sig.total ? ((sig.mean - s.mean) / sig.mean * 100).toFixed(1) + "%" : "n/a";
+        const trEl = document.createElement("tr");
+        if (i === 0 && dep !== DEPTHS[0]) trEl.className = "grp";
+        trEl.innerHTML = `<td>${i === 0 ? dep : ""}</td><td><span class="sw" style="background:${col(a)}"></span>${NAME[a]}</td>` +
+          `<td>${pct(mean(r.test), 2)} ± ${pct(sd(r.test), 2)}</td><td>${pct(finalVal, 2)}</td>` +
+          `<td>${s.n ? `${s.mean.toFixed(1)} ± ${s.sd.toFixed(1)}` : "not reached"}</td><td>${s.steps != null ? fmtInt(s.steps) : "—"}</td><td>${speed}</td>`;
+        tb.appendChild(trEl);
+      });
+    }
+    const p = DEPTHS.map((d) => D.runs[d].relu.params);
+    $("#params-line").textContent = `${fmtInt(p[0])}, ${fmtInt(p[1])} and ${fmtInt(p[2])} parameters`;
+  }
+
+  /* ---------- Fig 5: activation shapes ---------- */
+  function erf(x) {
+    const s = Math.sign(x); x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return s * y;
+  }
+  const sigm = (x) => 1 / (1 + Math.exp(-x));
+  const Phi = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
+  const phi = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+  const FN = {
+    sigmoid: [sigm, (x) => sigm(x) * (1 - sigm(x)), "1 / (1 + e⁻ˣ)"],
+    tanh: [Math.tanh, (x) => 1 - Math.tanh(x) ** 2, "tanh(x)"],
+    relu: [(x) => Math.max(0, x), (x) => (x > 0 ? 1 : 0), "max(0, x)"],
+    leaky_relu: [(x) => (x > 0 ? x : 0.01 * x), (x) => (x > 0 ? 1 : 0.01), "max(0.01x, x)"],
+    elu: [(x) => (x > 0 ? x : Math.exp(x) - 1), (x) => (x > 0 ? 1 : Math.exp(x)), "x > 0 ? x : eˣ − 1"],
+    swish: [(x) => x * sigm(x), (x) => sigm(x) + x * sigm(x) * (1 - sigm(x)), "x · σ(x)"],
+    gelu: [(x) => x * Phi(x), (x) => Phi(x) + x * phi(x), "x · Φ(x)"],
+  };
+  function buildShapes() {
+    const grid = $("#shape-grid"); grid.innerHTML = "";
+    const W = 160, H = 104, xd = [-4, 4], yd = [-1.3, 2.6];
+    const X = scale("lin", xd, [4, W - 4]), Y = scale("lin", yd, [H - 4, 4]);
+    for (const a of ACTS) {
+      const [f, df, fx] = FN[a];
+      let mx = 0; for (let x = -6; x <= 6; x += 0.001) mx = Math.max(mx, df(x));
+      const card = document.createElement("div");
+      card.className = "shape" + (a === "sigmoid" ? " hot" : "");
+      card.innerHTML = `<header><h3><i style="--c:${col(a)}"></i>${NAME[a]}</h3><span class="mx">max f′ <b>${mx < 0.3 ? "0.25" : mx.toFixed(2)}</b></span></header>`;
+      const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${NAME[a]} and its derivative` }, card);
+      const clipId = `clip-${a}`;
+      const cp = el("clipPath", { id: clipId }, el("defs", {}, svg));
+      el("rect", { x: 0, y: 0, width: W, height: H, fill: "#000" }, cp);
+      el("line", { x1: X(0), x2: X(0), y1: 2, y2: H - 2, class: "ax-line" }, svg);
+      el("line", { x1: 2, x2: W - 2, y1: Y(0), y2: Y(0), class: "ax-line" }, svg);
+      el("line", { x1: 2, x2: W - 2, y1: Y(1), y2: Y(1), class: "grid" }, svg);
+      const path = (fn) => { let d = ""; for (let i = 0; i <= 160; i++) { const x = xd[0] + (i / 160) * (xd[1] - xd[0]); d += `${i ? "L" : "M"}${X(x).toFixed(2)},${Y(fn(x)).toFixed(2)}`; } return d; };
+      const g = el("g", { "clip-path": `url(#${clipId})` }, svg);
+      el("path", { d: path(df), style: "fill:none;stroke:var(--ink-2);stroke-width:1.25" }, g);
+      el("path", { d: path(f), class: "ln", style: `stroke:${col(a)}` }, g);
+      const t = el("text", { x: W - 6, y: Y(1) - 4, class: "ax-tick", "text-anchor": "end" }, svg); t.textContent = "1";
+      const fxEl = document.createElement("p"); fxEl.className = "fx"; fxEl.textContent = "f(x) = " + fx;
+      card.appendChild(fxEl);
+      grid.appendChild(card);
+    }
+  }
+
+  /* ---------- Fig 6: heatmaps ---------- */
+  function ramp() {
+    const cs = getComputedStyle(document.documentElement);
+    return [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const h = cs.getPropertyValue(`--q${i}`).trim().replace("#", "");
+      return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16));
+    });
+  }
+  const HLO = -5, HHI = Math.log10(20);
+  function colorAt(stops, v) {
+    let t = (Math.log10(v) - HLO) / (HHI - HLO); t = Math.max(0, Math.min(1, t));
+    const p = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(p)), f = p - i;
+    const c = stops[i].map((x, k) => Math.round(x + (stops[i + 1][k] - x) * f));
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+  }
+  function heat(host, a, stops) {
+    const dep = 10, L = dep + 1, E = 75, grad = D.runs[dep][a].grad;
+    const W = Math.max(260, host.clientWidth), H = host.clientHeight || 236;
+    const m = { l: 34, r: 6, t: 4, b: 34 };
+    host.innerHTML = "";
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${NAME[a]} gradient norm by layer and epoch, 10 hidden layers` }, host);
+    const cw = (W - m.l - m.r) / E, ch = (H - m.t - m.b) / L;
+    const rowY = (l) => m.t + (L - 1 - l) * ch; // output on top, input at the bottom
+    for (let l = 0; l < L; l++) {
+      for (let e = 0; e < E; e++) {
+        el("rect", { x: (m.l + e * cw).toFixed(2), y: rowY(l).toFixed(2), width: (cw + 0.4).toFixed(2), height: (ch - 1).toFixed(2), fill: colorAt(stops, grad[e][l]) }, svg);
+      }
+      if (l === 0 || l === L - 1 || l % 3 === 2) txt(svg, m.l - 6, rowY(l) + ch / 2, l === L - 1 ? "out" : String(l + 1), "ax-tick", "end", "0.32em");
+    }
+    for (const e of [1, 25, 50, 75]) txt(svg, m.l + (e - 0.5) * cw, H - m.b + 15, String(e), "ax-tick", "middle");
+    txt(svg, (m.l + W - m.r) / 2, H - 4, "Epoch  ·  rows: layer 1 (input, bottom) to output (top)", "ax-title", "middle");
+    const hl = el("rect", { class: "cell-hl", width: cw, height: ch - 1, x: m.l, y: m.t, visibility: "hidden" }, svg);
+    const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: "hit" }, svg);
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const e = Math.max(0, Math.min(E - 1, Math.floor((ev.clientX - r.left - m.l) / cw)));
+      const l = Math.max(0, Math.min(L - 1, L - 1 - Math.floor((ev.clientY - r.top - m.t) / ch)));
+      hl.setAttribute("x", m.l + e * cw); hl.setAttribute("y", rowY(l)); hl.setAttribute("visibility", "visible");
+      const lname = l === L - 1 ? "Output layer" : l === 0 ? "Layer 1 (input)" : `Layer ${l + 1}`;
+      showTip(`<div class="h">${NAME[a]} · ${lname}</div><div>Epoch ${e + 1}: ‖∇W‖ = <b class="mono">${sci(grad[e][l])}</b></div><div class="sub">Validation accuracy ${pct(D.runs[dep][a].val[e])}</div>`, ev);
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { hl.setAttribute("visibility", "hidden"); hideTip(); });
+  }
+  function renderHeat() {
+    const stops = ramp();
+    heat($("#c-heat-a"), "sigmoid", stops);
+    heat($("#c-heat-b"), state.cmp, stops);
+    $("#h-cmp-title").textContent = NAME[state.cmp];
+    // scale legend
+    const box = $("#h-scale"); box.innerHTML = "";
+    const W = 220, H = 30;
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Colour scale from 10^-5 to 10" }, box);
+    const gid = "hgrad";
+    const lg = el("linearGradient", { id: gid, x1: 0, x2: 1, y1: 0, y2: 0 }, el("defs", {}, svg));
+    stops.forEach((c, i) => el("stop", { offset: i / (stops.length - 1), "stop-color": `rgb(${c.join(",")})` }, lg));
+    el("rect", { x: 6, y: 2, width: W - 12, height: 10, rx: 2, fill: `url(#${gid})` }, svg);
+    const S = scale("lin", [HLO, HHI], [6, W - 6]);
+    for (const p of [-5, -3, -1, 1]) txt(svg, S(p), 27, pow10(10 ** p), "ax-tick", "middle");
+  }
+
+  function renderAll() {
+    if (!D) return;
+    hideTip();
+    renderGrad(); renderCurves(); renderEtt(); renderAcc(); renderHeat();
+  }
+
+  /* ---------- boot ---------- */
+  buildLegend();
+  buildShapes();
+  seg("#g-depth", "gDepth", Number, () => renderGrad());
+  seg("#c-metric", "metric", String, () => renderCurves());
+  seg("#c-xscale", "logx", (v) => v === "log", () => renderCurves());
+  const slider = $("#g-epoch");
+  slider.addEventListener("input", () => {
+    state.epoch = +slider.value;
+    $("#g-epoch-out").textContent = state.epoch === 1 ? "1 · initialization" : `${state.epoch} of 75`;
+    if (D) renderGrad();
+  });
+  const sel = $("#h-cmp");
+  for (const a of ACTS.slice(1)) { const o = document.createElement("option"); o.value = a; o.textContent = NAME[a]; if (a === state.cmp) o.selected = true; sel.appendChild(o); }
+  sel.addEventListener("change", () => { state.cmp = sel.value; if (D) renderHeat(); });
+
+  let lastW = 0, raf = 0;
+  new ResizeObserver(() => {
+    const w = document.querySelector("main").clientWidth;
+    if (w === lastW) return; lastW = w;
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(renderAll);
+  }).observe(document.querySelector("main"));
+  const themeChange = () => { if (D) renderHeat(); };
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChange); } catch (e) {}
+  new MutationObserver(themeChange).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  fetch("data.json")
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => { D = d; buildTable(); renderAll(); })
+    .catch(() => {
+      for (const id of ["#c-grad", "#c-curve-3", "#c-ett-3", "#c-acc-3", "#c-heat-a"]) {
+        $(id).innerHTML = '<p class="err">The chart data did not load. Reload the page to try again.</p>';
+      }
+    });
+})();
+</script>
+
+</html>

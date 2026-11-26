@@ -1,0 +1,8 @@
+torch>=2.5
+torchvision>=0.20
+tensorboard>=2.17
+matplotlib>=3.8
+pandas>=2.2
+numpy>=1.26
+# optional, for --wandb logging:
+# wandb>=0.18
